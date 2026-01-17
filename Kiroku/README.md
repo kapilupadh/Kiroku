@@ -1,16 +1,33 @@
-# React + Vite
+Project Title: Kiroku - High-Performance Anime Discovery Dashboard
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+Overview
+Kiroku (Japanese for Record) is a modern, high-performance web application designed for anime discovery and personalized tracking. Built as a major project for the final year of a Bachelor of Computer Applications (BCA) degree, the platform focuses on providing a "clinical" and minimalist user interface inspired by premium dashboard aesthetics.
 
-Currently, two official plugins are available:
+The application utilizes a sophisticated frontend architecture to deliver an immersive, app-like experience within the browser, moving away from traditional static web layouts to a dynamic, multi-column system.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+Core Features
+Independent Viewport Architecture: Utilizes a locked-height layout with independent scrolling for the main content grid and the deep-data sidebar, ensuring the navigation context is never lost.
 
-## React Compiler
+Real-time Search with Debouncing: Implemented a custom useDebounce hook to optimize API calls to the Jikan (MAL) database, reducing network overhead and preventing rate-limiting.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Dynamic Information Layer: A context-aware details panel that renders synopses, metadata, and high-resolution posters using advanced CSS techniques like blurred-background scaling.
 
-## Expanding the ESLint configuration
+Reactive Visual Feedback: Real-time state management ensures that active records are visually highlighted in the grid, providing a clear link between the list and the details sidebar.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+Staggered Motion Design: Leverages Framer Motion for staggered entrance animations and smooth layout transitions, enhancing the "masterpiece" quality of the user experience.
+
+Technical Stack
+Frontend: React.js with Hooks and Functional Components.
+
+Styling: Tailwind CSS (v4) for a utility-first, responsive design.
+
+Animations: Framer Motion for layout and entrance effects.
+
+Icons: Lucide-React for a consistent and sharp icon system.
+
+API: Jikan (Official MyAnimeList API) for live data fetching.
+
+Version Control: Private Git repository for source management.
+
+Current Project Status
+The frontend infrastructure is currently optimized for discovery and data visualization. The upcoming development phase for this 6th-semester project involves implementing a full-stack architecture with Node.js and PostgreSQL/MySQL to enable user authentication and persistent watchlist storage.
