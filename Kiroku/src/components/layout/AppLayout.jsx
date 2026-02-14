@@ -8,6 +8,8 @@ export default function AppLayout({
   onLogout,
   activeTab,
   setActiveTab,
+  showChat,
+  onToggleChat,
 }) {
   return (
     /* h-screen: Locks height to viewport 
@@ -18,6 +20,8 @@ export default function AppLayout({
         onLogout={onLogout}
         activeTab={activeTab}
         setActiveTab={setActiveTab}
+        showChat={showChat}
+        onToggleChat={onToggleChat}
       />
 
       <div className="mx-auto grid w-full max-w-1600px flex-1 grid-cols-12 overflow-hidden">

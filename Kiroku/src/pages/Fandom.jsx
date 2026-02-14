@@ -19,12 +19,14 @@ import {
   addComment,
   deleteComment,
 } from "../services/fandomService";
+import { followUser, getMyFollowing } from "../services/chatService";
 
-export default function Fandom({ user }) {
+export default function Fandom({ user, onStartChat }) {
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [posts, setPosts] = useState([]);
   const [likedPosts, setLikedPosts] = useState([]);
+  const [followingIds, setFollowingIds] = useState(new Set()); // Track who we follow
 
   // Creation States
   const [aliasInput, setAliasInput] = useState("");
@@ -46,18 +48,28 @@ export default function Fandom({ user }) {
     async function init() {
       if (!user) return;
       setLoading(true);
-      const userProfile = await getProfile(user.id);
+      try {
+        const userProfile = await getProfile(user.id);
 
-      if (userProfile) {
-        setProfile(userProfile);
-        // Load Feed
-        const feed = await getPosts();
-        setPosts(feed);
-        // Load Likes
-        const likes = await getUserLikes(user.id);
-        setLikedPosts(likes);
+        if (userProfile) {
+          setProfile(userProfile);
+          // Load Feed
+          const feed = await getPosts();
+          setPosts(feed);
+          // Load Likes
+          const likes = await getUserLikes(user.id);
+          setLikedPosts(likes);
+          // Load Following
+          const following = await getMyFollowing(user.id);
+          if (Array.isArray(following)) {
+            setFollowingIds(new Set(following.map((f) => f.id)));
+          }
+        }
+      } catch (err) {
+        console.error("Fandom Init Error:", err);
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
     }
     init();
   }, [user]);
@@ -188,12 +200,28 @@ export default function Fandom({ user }) {
     });
   };
 
+  const handleFollow = async (targetId) => {
+    // Optimistic
+    const isFollowing = followingIds.has(targetId);
+    const newSet = new Set(followingIds);
+    if (isFollowing) newSet.delete(targetId);
+    else newSet.add(targetId);
+    setFollowingIds(newSet);
+
+    try {
+      await followUser(targetId);
+    } catch (err) {
+      console.error(err);
+      // Revert if error? For now, ignore.
+    }
+  };
+
   // --- RENDER ---
 
   if (loading) {
     return (
       <div className="min-h-screen bg-zinc-950 flex items-center justify-center text-zinc-500">
-        Connecting to Soul Society...
+        Connecting to the Network...
       </div>
     );
   }
@@ -260,7 +288,7 @@ export default function Fandom({ user }) {
       {/* INPUT AREA */}
       <div className="mb-12">
         <div className="relative group">
-          <div className="absolute -inset-0.5 bg-gradient-to-r from-red-500 to-purple-600 rounded-xl opacity-20 group-hover:opacity-40 transition duration-500 blur"></div>
+          <div className="absolute -inset-0.5 bg-linear-to-r from-red-500 to-purple-600 rounded-xl opacity-20 group-hover:opacity-40 transition duration-500 blur"></div>
           <form
             onSubmit={handlePostSubmit}
             className="relative bg-zinc-900 border border-zinc-800 rounded-xl p-4 shadow-xl"
@@ -279,7 +307,7 @@ export default function Fandom({ user }) {
                 disabled={!postContent.trim() || isPosting}
                 className="bg-zinc-100 text-black px-4 py-1.5 rounded-full text-xs font-bold uppercase tracking-wider hover:bg-white flex items-center gap-2 disabled:opacity-50 transition-all"
               >
-                <span>Post</span>
+                <span>Echo</span>
                 <Send size={12} />
               </button>
             </div>
@@ -300,7 +328,7 @@ export default function Fandom({ user }) {
             >
               <div className="flex items-start gap-4">
                 {/* Avatar Placeholder */}
-                <div className="h-10 w-10 shrink-0 rounded-full bg-gradient-to-br from-zinc-700 to-zinc-800 flex items-center justify-center text-zinc-400 font-bold">
+                <div className="h-10 w-10 shrink-0 rounded-full bg-linear-to-br from-zinc-700 to-zinc-800 flex items-center justify-center text-zinc-400 font-bold">
                   {post.profiles?.username?.[0]?.toUpperCase()}
                 </div>
 
@@ -313,6 +341,32 @@ export default function Fandom({ user }) {
                     <span className="text-zinc-600 text-xs font-mono">
                       {new Date(post.created_at).toLocaleDateString()}
                     </span>
+
+                    {/* Follow/Message Actions */}
+                    {post.profiles?.id !== profile.id && ( // Don't show for self
+                      <div className="flex items-center gap-2 ml-2">
+                        <button
+                          onClick={() => handleFollow(post.profiles?.id)}
+                          className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full border transition-all ${
+                            followingIds.has(post.profiles?.id)
+                              ? "bg-zinc-800 text-zinc-500 border-zinc-700 hover:bg-red-900/30 hover:text-red-400 hover:border-red-900/50"
+                              : "bg-emerald-500/10 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/20"
+                          }`}
+                        >
+                          {followingIds.has(post.profiles?.id)
+                            ? "Following"
+                            : "Follow"}
+                        </button>
+
+                        <button
+                          onClick={() => onStartChat(post.profiles?.id)}
+                          className="text-zinc-500 hover:text-emerald-400 transition-colors"
+                          title="Send Message"
+                        >
+                          <Send size={14} />
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   <p className="text-zinc-300 text-sm leading-relaxed mb-4 whitespace-pre-wrap">
@@ -390,7 +444,7 @@ export default function Fandom({ user }) {
                             disabled={!commentInputs[post.id]?.trim()}
                             className="px-3 py-1.5 bg-zinc-800 text-zinc-200 rounded-lg text-xs font-medium hover:bg-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                           >
-                            Post
+                            Echo
                           </button>
                         </div>
 
@@ -406,7 +460,7 @@ export default function Fandom({ user }) {
                                 key={comment.id}
                                 className="flex gap-2 text-xs"
                               >
-                                <div className="h-6 w-6 shrink-0 rounded-full bg-gradient-to-br from-zinc-800 to-zinc-900 flex items-center justify-center text-zinc-500 text-[10px] font-bold">
+                                <div className="h-6 w-6 shrink-0 rounded-full bg-linear-to-br from-zinc-800 to-zinc-900 flex items-center justify-center text-zinc-500 text-[10px] font-bold">
                                   {comment.profiles?.username?.[0]?.toUpperCase()}
                                 </div>
                                 <div className="flex-1 min-w-0">

@@ -6,7 +6,12 @@ import { X, Star } from "lucide-react";
 import AppLayout from "./components/layout/AppLayout";
 import Dashboard from "./pages/Dashboard";
 import Fandom from "./pages/Fandom";
-import AuthForm from "./components/auth/AuthForm"; // Ensure this path is correct
+
+import AuthForm from "./components/auth/AuthForm";
+import ChatList from "./components/chat/ChatList";
+import ChatWindow from "./components/chat/ChatWindow";
+import DetailsPanel from "./components/DetailsPanel";
+import ErrorBoundary from "./components/ErrorBoundary";
 
 // --- HOOKS ---
 import useAuth from "./hooks/useAuth";
@@ -19,10 +24,18 @@ import {
   removeFromLibrary,
 } from "./services/animeService";
 
+import { startConversation, getConversation } from "./services/chatService"; // Import chat functions
+
 export default function App() {
   // 1. Auth State Management
-  const { registerUser, loginUser, logoutUser, resetPassword, getCurrentUser } =
-    useAuth();
+  const {
+    registerUser,
+    loginUser,
+    logoutUser,
+    resetPassword,
+    confirmReset,
+    getCurrentUser,
+  } = useAuth();
   const [user, setUser] = useState(null);
   const [authError, setAuthError] = useState("");
   const [isLoading, setIsLoading] = useState(true); // Loading state for initial session check
@@ -32,6 +45,10 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState("");
   const [activeTab, setActiveTab] = useState("Trending"); // Default Tab
   const [userLibrary, setUserLibrary] = useState([]); // Array of IDs in library
+
+  // Chat State
+  const [showChat, setShowChat] = useState(false);
+  const [activeConversation, setActiveConversation] = useState(null);
 
   // 3. Check for existing session on App Load
   useEffect(() => {
@@ -86,111 +103,113 @@ export default function App() {
     return result;
   };
 
+  const handleConfirmReset = async (email, otp, newPassword) => {
+    const result = await confirmReset(email, otp, newPassword);
+    if (!result.success) {
+      setAuthError(result.message);
+    } else {
+      setAuthError("");
+    }
+    return result;
+  };
+
   const handleLogout = async () => {
     await logoutUser();
     setUser(null);
     setSelectedAnime(null);
     setUserLibrary([]);
+    setShowChat(false);
+    setActiveConversation(null);
   };
 
   const clearSelection = () => setSelectedAnime(null);
 
-  // Toggle Library State
-  const toggleLibrary = async (anime) => {
+  // ... inside App component ...
+
+  // Toggle/Update Library State (Updated for Options)
+  const handleToggleLibrary = async (
+    anime,
+    options = {},
+    isRemoving = false,
+  ) => {
     if (!user) return;
 
-    // Check if in library
-    const exists = userLibrary.includes(anime.id);
-
-    // Optimistic Update
-    if (exists) {
+    if (isRemoving) {
       setUserLibrary((prev) => prev.filter((id) => id !== anime.id));
       await removeFromLibrary(user.id, anime.id);
     } else {
-      setUserLibrary((prev) => [...prev, anime.id]);
-      await addToLibrary(user.id, anime);
+      // Optimistic add if new
+      if (!userLibrary.includes(anime.id)) {
+        setUserLibrary((prev) => [...prev, anime.id]);
+      }
+      // Upsert (Add or Update)
+      try {
+        await addToLibrary(user.id, anime, options);
+      } catch (err) {
+        console.error("Failed to add to library", err);
+        alert(`Failed to save to library: ${err.message}`);
+        // Revert optimistic update
+        if (!userLibrary.includes(anime.id)) {
+          setUserLibrary((prev) => prev.filter((id) => id !== anime.id));
+        }
+      }
     }
   };
 
-  // --- RENDER HELPERS ---
-  // The Sidebar details panel (Your existing cool UI)
-  const DetailsPanel = (
-    <AnimatePresence mode="wait">
-      {selectedAnime ? (
-        <motion.div
-          key={selectedAnime.id}
-          initial={{ opacity: 0, x: 20 }}
-          animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: 20 }}
-          transition={{ duration: 0.3, ease: [0.23, 1, 0.32, 1] }}
-          className="space-y-6"
-        >
-          {/* Poster */}
-          <div className="relative overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900 shadow-2xl">
-            <img
-              src={selectedAnime.poster}
-              className="w-full aspect-[3/4] object-cover object-top transition-transform duration-700 hover:scale-105"
-              alt={selectedAnime.title}
-            />
-            <motion.button
-              whileHover={{
-                scale: 1.1,
-                backgroundColor: "rgba(9, 9, 11, 0.8)",
-              }}
-              whileTap={{ scale: 0.9 }}
-              onClick={clearSelection}
-              className="absolute top-3 right-3 z-20 flex h-8 w-8 items-center justify-center rounded-full border border-zinc-700/50 bg-zinc-950/40 text-zinc-100 backdrop-blur-md transition-all hover:border-zinc-500 cursor-pointer"
-            >
-              <X size={16} strokeWidth={2.5} />
-            </motion.button>
-          </div>
+  const toggleChat = () => {
+    setShowChat((prev) => !prev);
+    if (showChat) {
+      // Closing
+      setActiveConversation(null);
+    }
+  };
 
-          {/* Content */}
-          <div className="space-y-4 px-1">
-            <div className="space-y-2">
-              <h2 className="text-xl font-bold tracking-tight text-zinc-100 leading-tight">
-                {selectedAnime.title}
-              </h2>
-              <div className="flex items-center gap-3 text-[10px] font-bold text-zinc-500 uppercase tracking-widest">
-                <span className="flex items-center gap-1">
-                  <div className="h-1.5 w-1.5 rounded-full bg-green-500 shadow-[0_0_8px_rgba(34,197,94,0.6)]" />
-                  {selectedAnime.status}
-                </span>
-                <span>•</span>
-                <span className="text-yellow-500 flex items-center gap-1">
-                  <Star size={10} fill="currentColor" /> {selectedAnime.rating}
-                </span>
-              </div>
-            </div>
+  const handleStartChat = async (targetUserId) => {
+    try {
+      // 1. Create or Get conversation ID
+      const { id } = await startConversation(targetUserId);
+      // 2. Fetch full details for ChatWindow
+      const conversation = await getConversation(id);
+      // 3. Open Chat UI
+      setActiveConversation(conversation);
+      setShowChat(true);
+    } catch (err) {
+      console.error("Failed to start chat", err);
+    }
+  };
 
-            <div className="space-y-3 border-t border-zinc-900 pt-5">
-              <p className="text-[10px] font-black text-zinc-600 uppercase tracking-[0.3em]">
-                Synopsis
-              </p>
-              <p className="text-sm text-zinc-400 leading-relaxed font-medium">
-                {selectedAnime.synopsis || "No data available for this entry."}
-              </p>
-            </div>
+  // Right Sidebar Logic
+  let RightSidebarContent = null;
 
-            <motion.button
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
-              onClick={() => toggleLibrary(selectedAnime)}
-              className={`w-full py-4 mt-2 rounded-lg text-[11px] font-black uppercase tracking-[0.2em] shadow-xl transition-all cursor-pointer ${
-                userLibrary.includes(selectedAnime.id)
-                  ? "bg-zinc-800 text-zinc-400 hover:bg-red-900/50 hover:text-red-200"
-                  : "bg-zinc-100 text-zinc-950 hover:bg-white"
-              }`}
-            >
-              {userLibrary.includes(selectedAnime.id)
-                ? "Remove from Kiroku"
-                : "Add to Kiroku"}
-            </motion.button>
-          </div>
-        </motion.div>
-      ) : null}
-    </AnimatePresence>
-  );
+  if (showChat) {
+    if (activeConversation) {
+      RightSidebarContent = (
+        <ChatWindow
+          conversation={activeConversation}
+          currentUser={user} // Pass user (not null here due to auth guard)
+          onBack={() => setActiveConversation(null)}
+        />
+      );
+    } else {
+      RightSidebarContent = (
+        <ChatList
+          user={user}
+          activeId={activeConversation?.id}
+          onSelectConversation={(convo) => setActiveConversation(convo)}
+        />
+      );
+    }
+  } else {
+    // Render the new DetailsPanel Component
+    RightSidebarContent = (
+      <DetailsPanel
+        selectedAnime={selectedAnime}
+        onClose={clearSelection}
+        userLibrary={userLibrary}
+        onToggleLibrary={handleToggleLibrary}
+      />
+    );
+  }
 
   // --- LOADING STATE ---
   if (isLoading) {
@@ -211,6 +230,7 @@ export default function App() {
             onLogin={handleLogin}
             onRegister={handleRegister}
             onResetPassword={handleResetPassword}
+            onConfirmReset={handleConfirmReset}
             errorMessage={authError}
           />
         </div>
@@ -218,24 +238,28 @@ export default function App() {
         <AppLayout
           user={user}
           onLogout={handleLogout}
-          rightSidebar={DetailsPanel}
+          rightSidebar={RightSidebarContent}
           searchQuery={searchQuery}
           setSearchQuery={setSearchQuery}
           activeTab={activeTab}
           setActiveTab={setActiveTab}
+          showChat={showChat}
+          onToggleChat={toggleChat}
         >
           {activeTab === "Explore Fandom" ? (
-            <Fandom user={user} />
+            <Fandom user={user} onStartChat={handleStartChat} />
           ) : (
-            <Dashboard
-              onAnimeSelect={(anime) => setSelectedAnime(anime)}
-              searchQuery={searchQuery}
-              setSearchQuery={setSearchQuery}
-              selectedId={selectedAnime?.id}
-              activeTab={activeTab} // NEW PROP
-              userLibraryIds={userLibrary} // NEW PROP (Optional, if dashboard needs to know)
-              userId={user.id} // NEW PROP (To fetch library)
-            />
+            <ErrorBoundary>
+              <Dashboard
+                onAnimeSelect={(anime) => setSelectedAnime(anime)}
+                searchQuery={searchQuery}
+                setSearchQuery={setSearchQuery}
+                selectedId={selectedAnime?.id}
+                activeTab={activeTab} // NEW PROP
+                userLibraryIds={userLibrary} // NEW PROP (Optional, if dashboard needs to know)
+                userId={user.id} // NEW PROP (To fetch library)
+              />
+            </ErrorBoundary>
           )}
         </AppLayout>
       )}

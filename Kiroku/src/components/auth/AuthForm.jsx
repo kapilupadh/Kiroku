@@ -113,22 +113,25 @@ export default function AuthForm({
   onLogin,
   onRegister,
   onResetPassword,
+  onConfirmReset,
   errorMessage,
 }) {
   const [view, setView] = useState("login"); // 'login' | 'register' | 'forgot'
   const [isLoading, setIsLoading] = useState(false);
   const [localMessage, setLocalMessage] = useState(""); // For success messages (like "Link sent")
 
-  // Helper to check current view
   const isLogin = view === "login";
   const isRegister = view === "register";
   const isForgot = view === "forgot";
+  const isReset = view === "reset";
 
   const [formData, setFormData] = useState({
     firstName: "",
     lastName: "",
     email: "",
     password: "",
+    otp: "",
+    newPassword: "",
   });
 
   const handleChange = (e) => {
@@ -149,6 +152,17 @@ export default function AuthForm({
         const result = await onResetPassword?.(formData.email);
         if (result?.success) {
           setLocalMessage(result.message);
+          setView("reset");
+        }
+      } else if (isReset) {
+        const result = await onConfirmReset?.(
+          formData.email,
+          formData.otp,
+          formData.newPassword,
+        );
+        if (result?.success) {
+          setLocalMessage(result.message);
+          setTimeout(() => setView("login"), 2000);
         }
       }
     } catch (err) {
@@ -175,7 +189,13 @@ export default function AuthForm({
               transition={{ duration: 0.5 }}
               className="block text-[12rem] font-black text-zinc-950/80 [writing-mode:vertical-rl] blur-[2px] leading-none font-serif"
             >
-              {isLogin ? "接続" : isRegister ? "登録" : "復旧"}
+              {isLogin
+                ? "接続"
+                : isRegister
+                  ? "登録"
+                  : isForgot
+                    ? "復旧"
+                    : "再生"}
             </motion.span>
           </AnimatePresence>
         </div>
@@ -211,6 +231,13 @@ export default function AuthForm({
                     className="text-5xl font-serif font-medium leading-[1.1] tracking-tight"
                   />
                 )}
+                {isReset && (
+                  <FluidText
+                    key="reset-head"
+                    text="Secure Link."
+                    className="text-5xl font-serif font-medium leading-[1.1] tracking-tight"
+                  />
+                )}
               </AnimatePresence>
             </div>
 
@@ -232,7 +259,9 @@ export default function AuthForm({
                     ? "Resume your collection. Authenticate to access your clinical records."
                     : isRegister
                       ? "Begin your verification journey. Contribute to the collective database."
-                      : "Initiate identity restoration protocol. A verification link will be sent to your registered channel."}
+                      : isForgot
+                        ? "Initiate identity restoration protocol. A verification link will be sent to your registered channel."
+                        : "Enter the secure token and establish new credentials."}
                 </motion.p>
               </AnimatePresence>
             </div>
@@ -274,7 +303,7 @@ export default function AuthForm({
               ) : (
                 <FluidText
                   key="forgot-form-title"
-                  text="Recovery"
+                  text={isReset ? "New Credentials" : "Recovery"}
                   className="text-2xl font-bold tracking-tight absolute left-0"
                 />
               )}
@@ -303,41 +332,76 @@ export default function AuthForm({
           <AnimatePresence mode="wait">
             {(errorMessage || localMessage) && (
               <motion.div
-                initial={{ opacity: 0, y: -10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                className={`mb-8 flex items-start gap-3 border-l-2 px-4 py-3 ${
-                  errorMessage
-                    ? "border-red-500 bg-red-500/5"
-                    : "border-emerald-500 bg-emerald-500/5"
-                }`}
+                initial={{ opacity: 0, height: 0, scale: 0.95 }}
+                animate={{ opacity: 1, height: "auto", scale: 1 }}
+                exit={{ opacity: 0, height: 0, scale: 0.95 }}
+                transition={{ duration: 0.4, type: "spring", bounce: 0.4 }}
+                className="mb-8"
               >
                 <div
-                  className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
+                  className={`relative overflow-hidden rounded-xl border border-dashed p-4 backdrop-blur-sm ${
                     errorMessage
-                      ? "bg-red-500/20 text-red-500"
-                      : "bg-emerald-500/20 text-emerald-500"
+                      ? "border-red-500/30 bg-red-500/5"
+                      : "border-emerald-500/30 bg-emerald-500/5"
                   }`}
                 >
-                  {errorMessage ? "!" : <Sparkles size={10} />}
-                </div>
-                <div className="flex flex-col gap-0.5">
-                  <span
-                    className={`text-[10px] font-bold uppercase tracking-widest ${
-                      errorMessage ? "text-red-500/50" : "text-emerald-500/50"
-                    }`}
-                  >
-                    {errorMessage ? "System Alert" : "System Notification"}
-                  </span>
-                  <span
-                    className={`text-xs font-medium font-mono ${
-                      errorMessage ? "text-red-400" : "text-emerald-400"
-                    }`}
-                  >
-                    {errorMessage === "Invalid API key" // User-friendly translation
-                      ? "Configuration Error: Invalid API Key"
-                      : errorMessage || localMessage}
-                  </span>
+                  {/* Scanline Effect */}
+                  <div
+                    className="absolute inset-0 pointer-events-none opacity-[0.03]"
+                    style={{
+                      backgroundImage:
+                        "linear-gradient(transparent 50%, #000 50%)",
+                      backgroundSize: "100% 4px",
+                    }}
+                  />
+
+                  <div className="flex items-center gap-4 relative z-10">
+                    {/* Icon Box */}
+                    <div
+                      className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border shadow-lg ${
+                        errorMessage
+                          ? "border-red-500/20 bg-linear-to-b from-red-500/10 to-red-500/5 text-red-400 shadow-red-500/10"
+                          : "border-emerald-500/20 bg-linear-to-b from-emerald-500/10 to-emerald-500/5 text-emerald-400 shadow-emerald-500/10"
+                      }`}
+                    >
+                      {errorMessage ? (
+                        <span className="text-lg font-bold">!</span>
+                      ) : (
+                        <Sparkles size={18} />
+                      )}
+                    </div>
+
+                    <div className="flex flex-col gap-0.5 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`flex h-1.5 w-1.5 rounded-full ${
+                            errorMessage
+                              ? "bg-red-500 animate-pulse"
+                              : "bg-emerald-500 animate-pulse"
+                          }`}
+                        />
+                        <span
+                          className={`text-[10px] font-black uppercase tracking-widest ${
+                            errorMessage ? "text-red-400" : "text-emerald-400"
+                          }`}
+                        >
+                          {errorMessage ? "System Alert" : "Notification"}
+                        </span>
+                      </div>
+
+                      <span
+                        className={`text-xs font-medium leading-relaxed font-mono truncate w-full ${
+                          errorMessage
+                            ? "text-red-200/80"
+                            : "text-emerald-200/80"
+                        }`}
+                      >
+                        {errorMessage === "Invalid API key"
+                          ? "Configuration Error: Invalid API Key"
+                          : errorMessage || localMessage}
+                      </span>
+                    </div>
+                  </div>
                 </div>
               </motion.div>
             )}
@@ -386,7 +450,7 @@ export default function AuthForm({
             />
 
             <AnimatePresence mode="wait">
-              {!isForgot && (
+              {!isForgot && !isReset && (
                 <motion.div
                   initial={{ opacity: 1, height: "auto" }}
                   exit={{ opacity: 0, height: 0 }}
@@ -403,6 +467,36 @@ export default function AuthForm({
                       required
                     />
                   </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            <AnimatePresence mode="wait">
+              {isReset && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: "auto" }}
+                  exit={{ opacity: 0, height: 0 }}
+                  className="space-y-6"
+                >
+                  <InputField
+                    icon={Sparkles}
+                    name="otp"
+                    value={formData.otp}
+                    onChange={handleChange}
+                    placeholder="Enter 6-Digit Code"
+                    required
+                    maxLength={6}
+                  />
+                  <InputField
+                    icon={Lock}
+                    name="newPassword"
+                    value={formData.newPassword}
+                    onChange={handleChange}
+                    placeholder="New Password"
+                    type="password"
+                    required
+                  />
                 </motion.div>
               )}
             </AnimatePresence>
@@ -434,8 +528,10 @@ export default function AuthForm({
                   "Initialize Session"
                 ) : isRegister ? (
                   "Create Record"
-                ) : (
+                ) : isForgot ? (
                   "Send Recovery Link"
+                ) : (
+                  "Update Credentials"
                 )}
               </span>
             </motion.button>

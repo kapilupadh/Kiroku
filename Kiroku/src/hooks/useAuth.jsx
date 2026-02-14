@@ -1,63 +1,89 @@
-import { useState, useEffect } from "react";
-import { supabase } from "../lib/supabaseClient";
+import apiClient from "../lib/apiClient";
+import { useState } from "react";
 
 export default function useAuth() {
   async function registerUser(formData) {
-    const { data, error } = await supabase.auth.signUp({
-      email: formData.email,
-      password: formData.password,
-      options: {
-        data: {
-          first_name: formData.firstName,
-          last_name: formData.lastName,
-          avatar_id: "default",
-        },
-      },
-    });
-    if (error) {
+    try {
+      const data = await apiClient.post("/auth/register", {
+        email: formData.email,
+        password: formData.password,
+        username: formData.email.split("@")[0], // Simple username generation for now
+        firstName: formData.firstName,
+        lastName: formData.lastName,
+      });
+
+      // Save session
+      if (data.token) {
+        localStorage.setItem("kiroku_token", data.token);
+        localStorage.setItem("kiroku_user", JSON.stringify(data.user));
+      }
+
+      return { success: true, user: data.user };
+    } catch (error) {
       return { success: false, message: error.message };
     }
-
-    return { success: true, user: data.user };
   }
-  //Login Logic
+
   async function loginUser(email, password) {
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
+    try {
+      const data = await apiClient.post("/auth/login", { email, password });
 
-    if (error) {
-      return { success: false, message: "Invalid email or password" };
+      if (data.token) {
+        localStorage.setItem("kiroku_token", data.token);
+        localStorage.setItem("kiroku_user", JSON.stringify(data.user));
+      }
+
+      return { success: true, user: data.user };
+    } catch (error) {
+      return {
+        success: false,
+        message: error.message || "Invalid credentials",
+      };
     }
-
-    return { success: true, user: data.user };
   }
 
-  // Logout Logic
   async function logoutUser() {
-    const { error } = await supabase.auth.signOut();
-
-    if (error) console.error("Error logging out: ", error.message);
+    localStorage.removeItem("kiroku_token");
+    localStorage.removeItem("kiroku_user");
+    // Optional: Call logout endpoint if needed
   }
 
-  // Reset Password Logic
   async function resetPassword(email) {
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: window.location.origin,
-    });
-
-    if (error) {
+    try {
+      const data = await apiClient.post("/auth/forgot-password", { email });
+      if (data.success) {
+        return { success: true, message: data.message };
+      } else {
+        return { success: false, message: data.message };
+      }
+    } catch (error) {
       return { success: false, message: error.message };
     }
-    return { success: true, message: "Recovery email sent." };
+  }
+
+  async function confirmReset(email, otp, newPassword) {
+    try {
+      const data = await apiClient.post("/auth/reset-password", {
+        email,
+        otp,
+        newPassword,
+      });
+      if (data.success) {
+        return { success: true, message: data.message };
+      } else {
+        return { success: false, message: data.message };
+      }
+    } catch (error) {
+      return { success: false, message: error.message };
+    }
   }
 
   async function getCurrentUser() {
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    return session?.user || null;
+    const storedUser = localStorage.getItem("kiroku_user");
+    if (storedUser) {
+      return JSON.parse(storedUser);
+    }
+    return null;
   }
 
   return {
@@ -65,6 +91,7 @@ export default function useAuth() {
     loginUser,
     logoutUser,
     resetPassword,
+    confirmReset,
     getCurrentUser,
   };
 }

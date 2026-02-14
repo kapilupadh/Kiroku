@@ -1,0 +1,182 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// 1. User Model (Replaces Supabase Auth)
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String   // Hashed password
+  resetToken       String?  @map("reset_token")
+  resetTokenExpiry DateTime? @map("reset_token_expiry")
+  createdAt DateTime @default(now())
+  
+  // Relations
+  profile   Profile?
+  posts     Post[]
+  likes     Like[]
+  comments  Comment[]
+  library   UserLibrary[]
+  
+  // Social Graph
+  followedBy    Follow[] @relation("following")
+  following     Follow[] @relation("follower")
+
+  // Chat
+  conversations Participant[]
+  messages      Message[]
+}
+
+// 2. Profile Model (Public Data)
+model Profile {
+  id        String   @id // Same as User ID
+  username  String   @unique
+  avatarUrl String?  @map("avatar_url")
+  updatedAt DateTime @default(now()) @map("updated_at")
+
+  // Relations
+  user User @relation(fields: [id], references: [id], onDelete: Cascade)
+}
+
+// 3. Post Model
+model Post {
+  id            String   @id @default(uuid())
+  content       String
+  likesCount    Int      @default(0) @map("likes_count")
+  commentsCount Int      @default(0) @map("comments_count")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  // Relations
+  userId   String @map("user_id")
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  likes    Like[]
+  comments Comment[]
+
+  @@index([userId])
+  @@index([createdAt])
+}
+
+// 4. Like Model
+model Like {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  userId String @map("user_id")
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  postId String @map("post_id")
+  post   Post   @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, postId]) // Prevent duplicate likes
+  @@index([userId])
+  @@index([postId])
+}
+
+// 5. Comment Model
+model Comment {
+  id        String   @id @default(uuid())
+  content   String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  userId String @map("user_id")
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  postId String @map("post_id")
+  post   Post   @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([postId])
+  @@index([createdAt])
+}
+
+// 6. User Library Model
+model UserLibrary {
+  id        String   @id @default(uuid())
+  animeId   Int      @map("anime_id") // Jikan ID
+  title     String
+  poster    String?
+  status    String   @default("Plan to Watch")
+  score     Float?
+  review    String?  // User's textual review
+  isPublic  Boolean  @default(true) @map("is_public") // Share publicly?
+  rawData   Json?    @map("raw_data") // Store full Jikan object
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  userId String @map("user_id")
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, animeId])
+  @@index([userId])
+}
+
+// 7. Anime Cache Model
+model AnimeCache {
+  id        String   @id @default(uuid())
+  queryKey  String   @unique @map("query_key")
+  rawData   Json     @map("raw_data")
+  updatedAt DateTime @updatedAt @map("updated_at")
+}
+
+// 8. Follow Model
+model Follow {
+  id          String   @id @default(uuid())
+  followerId  String   @map("follower_id")
+  followingId String   @map("following_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  follower    User     @relation("follower", fields: [followerId], references: [id], onDelete: Cascade)
+  following   User     @relation("following", fields: [followingId], references: [id], onDelete: Cascade)
+
+  @@unique([followerId, followingId])
+  @@index([followerId])
+  @@index([followingId])
+}
+
+// 9. Conversation Model (Chat Room)
+model Conversation {
+  id        String   @id @default(uuid())
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  
+  participants Participant[]
+  messages     Message[]
+}
+
+// 10. Participant Model (User in a Conversation)
+model Participant {
+  id             String       @id @default(uuid())
+  userId         String       @map("user_id")
+  conversationId String       @map("conversation_id")
+  joinedAt       DateTime     @default(now()) @map("joined_at")
+
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, conversationId])
+  @@index([userId])
+}
+
+// 11. Message Model (Encrypted)
+model Message {
+  id             String       @id @default(uuid())
+  content        String       // Encrypted Content
+  iv             String       // Initialization Vector for encryption
+  senderId       String       @map("sender_id")
+  conversationId String       @map("conversation_id")
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  sender         User         @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId])
+  @@index([createdAt])
+}

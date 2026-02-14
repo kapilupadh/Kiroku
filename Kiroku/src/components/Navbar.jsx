@@ -1,10 +1,17 @@
 import React from "react";
 import { motion } from "framer-motion";
-import { Search, Bell, User, LogOut } from "lucide-react";
+import { Search, Bell, User, LogOut, MessageSquare } from "lucide-react";
 
 // Added searchQuery and setSearchQuery to the props
 // Added activeTab and setActiveTab to props. Search bar moved to Dashboard.
-export default function Navbar({ user, onLogout, activeTab, setActiveTab }) {
+export default function Navbar({
+  user,
+  onLogout,
+  activeTab,
+  setActiveTab,
+  showChat,
+  onToggleChat,
+}) {
   return (
     <motion.nav
       initial={{ y: -20, opacity: 0 }}
@@ -52,10 +59,20 @@ export default function Navbar({ user, onLogout, activeTab, setActiveTab }) {
           {/* Search Input - REMOVED (Moved to Dashboard) */}
 
           <div className="flex items-center gap-3 border-l border-zinc-800 pl-4">
+            <motion.button
+              onClick={() => onToggleChat?.()}
+              className={`flex h-8 w-8 items-center justify-center rounded-md transition-colors ${
+                showChat
+                  ? "text-emerald-400 bg-emerald-500/10"
+                  : "text-zinc-400 hover:text-zinc-100"
+              }`}
+            >
+              <MessageSquare size={16} />
+            </motion.button>
+
             <motion.button className="flex h-8 w-8 items-center justify-center rounded-md text-zinc-400 transition-colors hover:text-amber-200">
               <Bell size={16} />
             </motion.button>
-
             <div className="flex items-center gap-2 rounded-lg border border-zinc-800 bg-zinc-900/50 p-1 pr-2">
               <div className="flex h-6 w-6 items-center justify-center rounded bg-zinc-800 text-zinc-300">
                 <User size={14} />

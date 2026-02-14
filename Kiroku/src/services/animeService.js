@@ -1,4 +1,4 @@
-import { supabase } from "../lib/supabaseClient";
+import apiClient from "../lib/apiClient";
 
 const BASE_URL = "https://api.jikan.moe/v4";
 
@@ -11,17 +11,18 @@ export const getAnimeData = async (query = "") => {
         const queryKey = query ? `search:${query.toLowerCase()}` : "top_anime";
         let rawData = null;
 
-        // 1. CHECK DB (CACHE)
-        const { data: cacheData, error: cacheError } = await supabase
-            .from('anime_cache')
-            .select('raw_data')
-            .eq('query_key', queryKey)
-            .single();
+        // 1. CHECK BACKEND CACHE
+        try {
+            const cacheRes = await apiClient.get(`/anime/cache/${encodeURIComponent(queryKey)}`);
+            if (cacheRes.success) {
+                console.log("⚡ Serving from Backend Cache:", queryKey);
+                rawData = cacheRes.data;
+            }
+        } catch (err) {
+            // Cache miss or error, proceed to fetch
+        }
 
-        if (cacheData && !cacheError) {
-            console.log("⚡ Serving from Supabase Cache:", queryKey);
-            rawData = cacheData.raw_data;
-        } else {
+        if (!rawData) {
             console.log("🌍 Fetching from Jikan API:", queryKey);
 
             // 2. FETCH API (FALLBACK)
@@ -38,21 +39,12 @@ export const getAnimeData = async (query = "") => {
             const result = await response.json();
             rawData = result;
 
-            // 3. STORE RAW IN DB
-            const { error: insertError } = await supabase
-                .from('anime_cache')
-                .upsert(
-                    { query_key: queryKey, raw_data: rawData },
-                    { onConflict: 'query_key' }
-                );
-
-            if (insertError) {
-                console.warn("⚠️ Failed to cache data:", insertError.message);
-            }
+            // 3. STORE RAW IN BACKEND
+            // We don't await this to keep UI fast (fire and forget)
+            apiClient.post('/anime/cache', { queryKey, rawData }).catch(e => console.warn("Cache save failed", e));
         }
 
         // 4. CLEAN DATA (Process Raw -> UI Model)
-        // We return the exact same object structure so the UI never breaks
         return rawData.data.map(anime => ({
             id: anime.mal_id,
             title: anime.title_english || anime.title,
@@ -73,101 +65,113 @@ export const getAnimeData = async (query = "") => {
 
 // --- LIBRARY FUNCTIONS ---
 
-export const getUserLibrary = async (userId) => {
-    const { data, error } = await supabase
-        .from('user_library')
-        .select('*')
-        .eq('user_id', userId)
-        .order('created_at', { ascending: false });
+// --- CACHE STATE ---
+const CACHE = {
+    browse: null,
+    library: null,
+    genres: {}
+};
 
-    if (error) {
+// ... existing code ...
+
+export const getUserLibrary = async (userId) => {
+    // Return cached if available and fresh (simple cache for now)
+    // We invalidate this cache when adding/removing
+    if (CACHE.library) {
+        // We could implement timestamp expiry specific to this later
+         console.log("⚡ Serving Library from Memory");
+         return CACHE.library;
+    }
+
+    try {
+        const data = await apiClient.get("/anime/library");
+        
+        const libraryData = data.map(item => ({
+            id: item.animeId, 
+            title: item.title,
+            poster: item.poster,
+            rating: item.score,
+            ...(item.rawData || {}), 
+            id: item.animeId,
+            title: item.title,
+            poster: item.poster,
+            score: item.score,
+            status: item.status,
+            review: item.review,
+            isPublic: item.isPublic,
+            categories: item.rawData?.categories || []
+        }));
+
+        CACHE.library = libraryData; // Set Cache
+        return libraryData;
+    } catch (error) {
         console.error("Error fetching library:", error);
         return [];
     }
-
-    // Convert back to UI format if needed, or simply return as is if the structure matches.
-    // Our DB table structure is flat, but we might want to map it to match getAnimeData's return
-    // For now, let's map it to ensure consistency with AnimeGrid
-    return data.map(item => ({
-        id: item.anime_id,
-        title: item.title,
-        poster: item.poster,
-        rating: item.score,
-        // user_library doesn't store episodes/duration/categories/synopsis by default columns unless we pull from raw_data
-        // Let's use raw_data if available for full details
-        ...(item.raw_data || {}), 
-        // Ensure core overriding fields are set
-        id: item.anime_id,
-        title: item.title,
-        poster: item.poster,
-        score: item.score,
-        status: item.status // User's status (Plan to Watch), not Anime status (Airing) if we want
-    }));
 };
 
-export const addToLibrary = async (userId, anime) => {
-    // We store a simplified version + raw_data for details
-    const { error } = await supabase
-        .from('user_library')
-        .upsert({
-            user_id: userId,
-            anime_id: anime.id,
+export const addToLibrary = async (userId, anime, options = {}) => {
+    try {
+        await apiClient.post("/anime/library", {
+            animeId: parseInt(anime.id),
             title: anime.title,
             poster: anime.poster,
             score: anime.rating,
-            status: 'Plan to Watch', // Default for now
-            raw_data: anime // Store full object for retrieval
-        }, { onConflict: 'user_id, anime_id' });
-
-    if (error) throw error;
-    return true;
+            status: options.status || 'Plan to Watch',
+            review: options.review || '',
+            isPublic: options.isPublic ?? true,
+            rawData: anime
+        });
+        CACHE.library = null; // Invalidate Cache
+        return true;
+    } catch (error) {
+        throw error;
+    }
 };
 
 export const removeFromLibrary = async (userId, animeId) => {
-    const { error } = await supabase
-        .from('user_library')
-        .delete()
-        .eq('user_id', userId)
-        .eq('anime_id', animeId);
-
-    if (error) throw error;
-    return true;
+    try {
+        await apiClient.delete(`/anime/library/${animeId}`);
+        CACHE.library = null; // Invalidate Cache
+        return true;
+    } catch (error) {
+        throw error;
+    }
 };
 
 // --- BROWSE FEATURE ---
 
-// Helper to clean raw data
-const cleanAnimeData = (rawList) => {
-    if (!rawList) return [];
-    return rawList.map(anime => ({
-        id: anime.mal_id,
-        title: anime.title_english || anime.title,
-        poster: anime.images?.jpg?.large_image_url,
-        rating: anime.score,
-        episodes: anime.episodes,
-        duration: anime.duration,
-        synopsis: anime.synopsis,
-        categories: anime.genres.map(g => g.name),
-        year: anime.year,
-        status: anime.status
-    }));
-};
-
+// ... helpers ...
 // Rate Limiter Helper
 const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
-
-const fetchWithDelay = async (url, delayMs) => {
+const fetchWithDelay = async (url, delayMs, retries = 3) => {
     await delay(delayMs);
-    const res = await fetch(url);
-    if (!res.ok) throw new Error("API Limit");
-    return res.json();
+    try {
+        const res = await fetch(url);
+        if (!res.ok) {
+            if (res.status === 429 && retries > 0) {
+                console.warn(`Rate limit hit for ${url}. Retrying... (${retries} left)`);
+                return fetchWithDelay(url, delayMs + 1000, retries - 1);
+            }
+            throw new Error(`API Error: ${res.status}`);
+        }
+        return res.json();
+    } catch (err) {
+        if (retries > 0) {
+            console.warn(`Fetch failed for ${url}. Retrying... (${retries} left)`);
+            return fetchWithDelay(url, delayMs + 1500, retries - 1);
+        }
+        throw err;
+    }
 };
 
 export const getBrowseSections = async () => {
+    if (CACHE.browse) {
+        console.log("⚡ Serving Browse from Memory");
+        return CACHE.browse;
+    }
+
     try {
-        // We use Promise.allSettled to ensure that if one request fails (e.g., 404 or 429), the others still load.
-        // We increased the staggered delay to 600ms to be safer with Jikan's rate limit.
-        
         const queries = [
             { key: "Top Airing Now", url: `${BASE_URL}/top/anime?filter=airing&limit=10`, delay: 0 },
             { key: "Upcoming Hype", url: `${BASE_URL}/top/anime?filter=upcoming&limit=10`, delay: 600 },
@@ -193,6 +197,11 @@ export const getBrowseSections = async () => {
             }
         });
 
+        // Only cache if we got at least some data
+        if (Object.keys(finalSections).length > 0) {
+            CACHE.browse = finalSections;
+        }
+
         return finalSections;
     } catch (error) {
         console.error("Critical Browse Fetch Error:", error);
@@ -201,11 +210,12 @@ export const getBrowseSections = async () => {
 };
 
 export const getAnimeByGenre = async (genreId) => {
+    if (CACHE.genres[genreId]) {
+        return CACHE.genres[genreId];
+    }
+
     try {
-        // If genreId is a string URL (for special filters like 'airing'), handle it
         let url = `${BASE_URL}/anime?genres=${genreId}&order_by=score&sort=desc&limit=24`;
-        
-        // Special mappings for non-ID categories
         if (genreId === 'airing') url = `${BASE_URL}/top/anime?filter=airing&limit=24`;
         if (genreId === 'upcoming') url = `${BASE_URL}/top/anime?filter=upcoming&limit=24`;
         if (genreId === 'popular') url = `${BASE_URL}/top/anime?filter=bypopularity&limit=24`;
@@ -213,7 +223,10 @@ export const getAnimeByGenre = async (genreId) => {
 
         const response = await fetch(url);
         const data = await response.json();
-        return cleanAnimeData(data.data);
+        const cleaned = cleanAnimeData(data.data);
+        
+        CACHE.genres[genreId] = cleaned;
+        return cleaned;
     } catch (error) {
         console.error("Genre Fetch Error:", error);
         return [];

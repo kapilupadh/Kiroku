@@ -66,17 +66,21 @@ export default function Dashboard({
           setAnimeList(genreData);
           setBrowseSections({});
         }
-      } else if (activeTab === "My List" && userId) {
-        // Fetch User Library
-        data = await getUserLibrary(userId);
-        // Client-side filtering
-        if (debounceSearch) {
-          data = data.filter((anime) =>
-            anime.title.toLowerCase().includes(debounceSearch.toLowerCase()),
-          );
+      } else if (activeTab === "My List") {
+        if (userId) {
+          // Fetch User Library
+          data = await getUserLibrary(userId);
+          // Client-side filtering
+          if (debounceSearch) {
+            data = data.filter((anime) =>
+              anime.title.toLowerCase().includes(debounceSearch.toLowerCase()),
+            );
+          }
+          setAnimeList(data);
+          setBrowseSections({});
+        } else {
+          setAnimeList([]);
         }
-        setAnimeList(data);
-        setBrowseSections({});
       } else {
         // Default Trending / Search behavior
         data = await getAnimeData(debounceSearch);
@@ -109,7 +113,7 @@ export default function Dashboard({
                 {activeTab === "Browse"
                   ? selectedGenre === "all"
                     ? "Curated sections by category"
-                    : `Showing ${CATEGORIES.find((c) => c.id === selectedGenre)?.label}`
+                    : `Showing ${CATEGORIES.find((c) => c.id === selectedGenre)?.label || "Category"}`
                   : `${animeList.length} records found`}
               </p>
             </div>
@@ -189,7 +193,7 @@ export default function Dashboard({
                 />
               ))}
             </motion.div>
-          ) : animeList.length > 0 ? (
+          ) : Array.isArray(animeList) && animeList.length > 0 ? (
             // STANDARD GRID RENDER (Trending, Search, My List, Deep Dive)
             <motion.div
               key={debounceSearch || selectedGenre || "grid"}
